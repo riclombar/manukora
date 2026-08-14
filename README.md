@@ -52,8 +52,9 @@ Executive S&OP Brief
   incoming orders, reorder gaps, and revenue opportunity. All in code, all testable.
 - **Business rules** — the exceptions Manukora has specified (Bioactive trend window,
   Propolis phase-out, MGO 1700+ cover target, meaning of `Order_Arrival_Months = 0`).
-- **Structured analysis** — a machine-readable object per SKU: computed metrics, flags,
-  and a priority ranking. This is the only thing the LLM is allowed to reason over.
+- **Structured analysis** — a machine-readable object per SKU: computed metrics and
+  business-rule flags, used by the LLM to produce an explainable priority ranking. This is
+  the only thing the LLM is allowed to reason over.
 - **LLM synthesis** — narrative, prioritization explanation, and handling of competing
   signals (e.g. high revenue at stake but declining demand).
 - **Executive S&OP Brief** — the final short-form output.
@@ -167,55 +168,183 @@ pipeline move from *"which SKU do we reorder"* toward *"which SKU do we invest b
 what would we expect to happen."* That is a natural extension, not the current scope, and
 this repository does not attempt it.
 
-## Running the Deterministic Analysis Layer
+## Setup and Run
 
-The validation, metric, and business-rule layers are implemented. No LLM is involved at
-this stage — the output is the trusted structured input the synthesis layer will later
-reason over.
-
-Requires Python 3.10+. The pipeline itself has no runtime dependencies beyond the standard
-library; `pytest` is only needed to run the tests.
+Requires Python 3.10+. The pipeline has no runtime dependencies beyond the standard
+library; `pytest` is only needed for the tests.
 
 ```bash
-pip install -r requirements.txt   # dev only: installs pytest
-python -m src.main                # or: python src/main.py
-pytest                            # run the test suite
+pip install -r requirements.txt        # dev only: installs pytest
+
+cp .env.example .env                   # then add your Anthropic API key
+# or: export ANTHROPIC_API_KEY=sk-ant-...
+
+python -m src.main                     # -> output/analysis.json   (no LLM, no key needed)
+python -m src.generate_brief           # -> output/march_2026_sop_brief.md
+pytest                                 # run the test suite
 ```
 
-`python -m src.main` reads `data/mockup_data.csv`, validates it, computes metrics, applies
-the business rules, and writes **`output/analysis.json`**. If validation fails the script
-prints every problem it found and exits non-zero without producing an output file.
+The two stages are deliberately separate so the deterministic analysis stays independently
+inspectable:
+
+```
+data/mockup_data.csv
+    -> python -m src.main            validation, metrics, business rules
+    -> output/analysis.json          every figure, every rule flag
+    -> python -m src.generate_brief  structured payload -> Claude
+    -> output/march_2026_sop_brief.md
+```
+
+`python -m src.main` needs no API key. If validation fails it prints every problem it found
+and exits non-zero without writing an output file.
+
+`python -m src.generate_brief` reads `analysis.json`, sends a reduced payload to the model
+with `prompts/production_prompt.md` as the system prompt, and writes the brief. It never
+modifies `analysis.json` — if the model call fails, the deterministic analysis is left
+intact. `--dry-run` prints the exact payload without calling the API, which is the fastest
+way to see what the model does and does not receive.
 
 Each SKU record in `analysis.json` carries its computed metrics, its rule flags, and a
-`rules_applied` list, so any figure can be traced back through *source data → calculation →
-business rule*.
+`rules_applied` list, so any figure in the brief can be traced back through *source data →
+calculation → business rule → narrative*.
+
+**Credentials.** The API key is read from `ANTHROPIC_API_KEY` and is never logged, printed,
+or included in error output. `.env` is git-ignored. A production deployment should use a
+least-privilege key held in a managed secret store rather than a local file.
+
+## Prompt Evolution
+
+### Initial prompt — `prompts/initial_prompt.md`
+
+AI was first used as a reasoning partner, not a code generator. Before anything was built,
+the exploratory prompt was used to understand the business question, identify the decisions
+the executive actually makes, separate deterministic work from judgment, surface the rules
+and exceptions, identify what the data cannot support, and challenge the proposed approach
+rather than agree with it.
+
+### Production prompt — `prompts/production_prompt.md`
+
+Once the deterministic layer existed and was tested, the AI's job was narrowed sharply. The
+production model receives validated, pre-computed metrics — never the raw spreadsheet — and
+is explicitly forbidden from recalculating them.
+
+The split is deliberate:
+
+- **Arithmetic should be deterministic.** Stock cover and revenue opportunity must give the
+  same answer every run, and must be testable. A language model is the wrong tool for that.
+- **Business rules should be explicit.** The Propolis phase-out and the MGO 1700+ 3-month
+  target are enforced in code, so they cannot be forgotten under a long prompt.
+- **AI is genuinely useful for synthesis.** Weighing revenue at stake against cover, trend,
+  and open orders — and explaining that reasoning to a non-technical reader — is where the
+  model adds real value.
+- **This reduces hallucination and improves auditability.** Every figure in the brief exists
+  in `analysis.json` first. A reviewer can check the brief against the JSON line by line.
+
+### What changed after the first generated brief
+
+The first output was reviewed against the requirements before being accepted. Two real
+problems appeared, and both led to prompt changes:
+
+1. **It invented an aggregate.** The summary claimed a dollar total for "revenue behind the
+   SKUs below target cover" — a figure that appears nowhere in the payload, and which was
+   wrong. The original instruction said "do not perform arithmetic", which the model read
+   as "do not recompute the given metrics" rather than "do not add them together". The
+   prompt now has a separate, explicit **do not aggregate** rule: no sums, no family totals,
+   no portfolio figures, and every number in the brief must appear verbatim in the payload
+   for a single SKU.
+2. **It quantified a gap it had not been given**, describing the open MGO 1700+ order as
+   "roughly half of what the run rate requires". The prompt now requires that an
+   insufficient purchase order be described by quoting projected cover against target,
+   without estimating the shortfall.
+
+It also ran long at 1,205 words against a 700–900 target. The length instruction is now a
+hard 900-word limit with an explicit reason, and `src/generate_brief.py` enforces a
+1,000-word ceiling in code — an over-long brief is treated as a generation failure rather
+than written out. Length is the most common way this output degrades, so it is worth
+failing on.
+
+### Review of the second version
+
+The regenerated brief was reviewed again rather than accepted. Four further corrections were
+made, and three of them are about analytical discipline rather than formatting:
+
+1. **A factual error in the summary.** It claimed "five SKUs sit below target cover, and all
+   five are SKUs with nothing inbound" — which the previous bullet contradicted, since
+   MGO 1700+ is below target *and* has 400 units inbound. Corrected to state the split
+   explicitly.
+2. **Two inferences stronger than the data.** "Customers appear to be trading up" assumes
+   customer-level behaviour we have no cohort data for, and "the family is establishing
+   itself, not riding launch novelty" claims more than three months can show. Both were
+   replaced with claims the data actually supports, each stating the limitation.
+3. **Operational assumptions presented as instructions.** "Same PO as #1", "one blend
+   replenishment", "increase the existing order", and "redeploy that capital" all presume
+   shared suppliers, amendable purchase orders, and working-capital authority that the
+   dataset does not confirm. The decisions were kept; the phrasing became "replenish now"
+   and "review whether the existing PO can be increased."
+4. **Length.** It was still 947 words against the stated 900 limit. Publishing a brief that
+   exceeds the limit the system claims to enforce is an easy inconsistency for a reviewer to
+   catch.
+
+The final brief is 897 words including the methodology footer, inside the stated limit, with
+every figure traced back to `analysis.json` by a verification script.
+
+## Where AI Helped, and Where It Should Not Be Trusted
+
+**Where AI helped**
+
+- Decomposing the business problem and pressure-testing the framing before any code existed.
+- Challenging assumptions — particularly around what the dataset can and cannot support.
+- Exploring the architecture and where the deterministic/judgment boundary should sit.
+- Drafting and refining the structure of the executive narrative.
+- Interpreting competing commercial signals: revenue at stake versus cover versus trend
+  versus an existing purchase order.
+
+**Where AI should not be trusted**
+
+- Inventory calculations and cover arithmetic.
+- Revenue arithmetic, including aggregation — this failed in practice on the first run.
+- Enforcing hard business rules such as the Propolis phase-out threshold or the MGO 1700+
+  target cover.
+- Any financial conclusion the data does not support. The model was explicitly blocked from
+  discussing margin, CAC, retention, or profitability, none of which exist in the dataset.
+
+**Manual judgment**
+
+The architecture, the placement of the AI boundary, the encoding of business rules, the
+validation strategy, and the decision to reject the first generated brief were all human
+calls. The verification checks — tracing every figure in the brief back to `analysis.json` —
+were written and run deliberately, not assumed.
 
 ## Repository Structure
 
 ```
-README.md                  Business problem, system design, AI boundaries, data limits
-requirements.txt           Dev dependency (pytest); the pipeline itself is stdlib-only
-data/mockup_data.csv       Supplied mock dataset, unmodified
-docs/assumptions.md        Rules given by Manukora vs. assumptions made during implementation
-prompts/initial_prompt.md  The exploratory prompt used to frame the problem before building
-src/validation.py          Schema, type and business-range checks; fails loudly
-src/metrics.py             Demand, revenue opportunity, stock cover, trend, order state
-src/business_rules.py      Manukora's explicit rules and exceptions, isolated for review
-src/main.py                Pipeline entry point; writes output/analysis.json
-tests/test_analysis.py     Tests for the calculations and rules that carry business risk
-output/analysis.json       Generated structured analysis
+README.md                       Business problem, system design, AI boundaries, data limits
+requirements.txt                Dev dependency (pytest); the pipeline itself is stdlib-only
+.env.example                    Template for ANTHROPIC_API_KEY
+data/mockup_data.csv            Supplied mock dataset, unmodified
+docs/assumptions.md             Manukora's rules vs. assumptions made during implementation
+prompts/initial_prompt.md       Exploratory prompt used to frame the problem before building
+prompts/production_prompt.md    System prompt used to generate the briefing
+src/validation.py               Schema, type and business-range checks; fails loudly
+src/metrics.py                  Demand, revenue opportunity, stock cover, trend, order state
+src/business_rules.py           Manukora's explicit rules and exceptions, isolated for review
+src/main.py                     Deterministic pipeline; writes output/analysis.json
+src/llm_client.py               Minimal Anthropic Messages API client, stdlib only
+src/generate_brief.py           Builds the payload, calls the model, writes the brief
+tests/test_analysis.py          Tests for the calculations and rules that carry business risk
+output/analysis.json            Generated structured analysis
+output/march_2026_sop_brief.md  Generated executive briefing
 ```
-
-The LLM synthesis layer, the production prompt, and the generated executive briefing will be
-added in subsequent commits.
 
 ## Current Status
 
-The deterministic layer is complete and tested: the pipeline validates the extract, computes
-every metric in code, applies Manukora's stated business rules and exceptions, and emits a
-structured analysis.
+Part 1 is complete: validated data → deterministic analysis → structured LLM input →
+executive briefing.
 
-It deliberately stops short of ranking SKUs. Reorder *eligibility* is deterministic and lives
-in code; reorder *priority* — weighing revenue at stake against trend, cover, and open orders
-— is business judgment and is left to the synthesis layer, so the reasoning stays visible to
-the reader instead of being hidden inside an arbitrary score.
+The system deliberately does not compute a priority score. Reorder *eligibility* is
+deterministic and lives in code; reorder *priority* — weighing revenue at stake against
+trend, cover, and open orders — is business judgment and is left to the synthesis layer,
+where the reasoning is stated in words the executive can argue with, rather than hidden
+inside a weighted formula nobody can audit.
+
+The Morning Intelligence Brief architecture (Part 2) is not yet written.

@@ -95,6 +95,23 @@ Choices we are making to build the system. Each is reversible.
 - **No runtime dependencies.** The pipeline uses only the standard library. At 12 SKUs a
   dataframe adds a dependency without adding capability.
 
+**Introduced while adding the AI briefing layer**
+
+- **The model receives `analysis.json`, never the CSV.** Raw source data would let the model
+  recompute metrics and disagree with the deterministic layer. The payload is further
+  reduced to the fields needed for the decision.
+- **Temperature is fixed at 0.** An executive brief that changes wording run to run
+  undermines trust in the pipeline. This is a reporting task, not a creative one.
+- **Generation failures are hard failures.** An empty response, a missing required section,
+  a brief under 200 words, or one over 1,000 words all abort without writing a file. A
+  partial or bloated brief presented as complete is worse than no brief.
+- **`analysis.json` is never modified by the AI layer.** If generation fails, the
+  deterministic analysis remains intact and independently inspectable.
+- **The 1,000-word ceiling is our number, not Manukora's.** The brief must be readable in
+  about five minutes; the prompt targets 900 and the code fails above 1,000.
+- **Default model is `claude-sonnet-5`**, overridable via `ANTHROPIC_MODEL` or `--model`.
+  Model choice is an operational decision, not a business rule.
+
 ## 3. Open questions to validate
 
 Marked explicitly rather than answered by guessing.
