@@ -50,8 +50,10 @@ Choices we are making to build the system. Each is reversible.
 
 **Channel**
 
-- Channel splits are reported for context, but reorder decisions are made on pooled demand,
-  since inventory is pooled.
+- Shopify and Amazon units are pooled into a single combined demand figure at load time and
+  are not reported separately, because inventory is pooled and every reorder decision is
+  made on the combined number. If channel-level divergence ever needs to drive a decision,
+  the per-channel columns are still in the source CSV and would have to be surfaced.
 
 **Output discipline**
 
@@ -107,8 +109,9 @@ Choices we are making to build the system. Each is reversible.
   partial or bloated brief presented as complete is worse than no brief.
 - **`analysis.json` is never modified by the AI layer.** If generation fails, the
   deterministic analysis remains intact and independently inspectable.
-- **The 1,000-word ceiling is our number, not Manukora's.** The brief must be readable in
-  about five minutes; the prompt targets 900 and the code fails above 1,000.
+- **Length limits are our numbers, not Manukora's.** The brief must be readable in about
+  five minutes. The prompt sets a hard limit of 900 words (target 750–850), the code fails
+  above 1,000, and `tests/test_brief_consistency.py` asserts the stricter 900.
 - **Default model is `claude-sonnet-5`**, overridable via `ANTHROPIC_MODEL` or `--model`.
   Model choice is an operational decision, not a business rule.
 
@@ -126,7 +129,8 @@ Marked explicitly rather than answered by guessing.
   long a *new* order would take. Without that, "when to reorder" can only be expressed as
   urgency, not as a specific date.
 - **Risk threshold.** No explicit definition of "at risk" was given beyond the target cover.
-  We will treat cover below target as at risk and cover below roughly one month as urgent,
-  and label that as our definition rather than Manukora's.
+  We treat cover below target as at risk, and implement no second urgency tier — the only
+  day-based threshold in the code is Manukora's 30-day Propolis rule. If the business wants
+  an "urgent" band, it needs to define one.
 - **Propolis end date.** "Q2 2026" is a quarter, not a date. Whether stock needs to last to
   1 April or 30 June changes whether the SKU is actually at risk.

@@ -110,7 +110,7 @@ Provided by Manukora:
 From the supplied dataset — unit sales by SKU and channel across four months, stock on hand,
 units on order, order arrival timing, target cover, and retail price — we can determine:
 
-- demand level and direction by SKU and by channel
+- demand level and direction by SKU (the system pools channels, since inventory is pooled)
 - current stock cover and cover including confirmed incoming inventory
 - which SKUs are at risk of stocking out, and roughly when
 - which SKUs have no open purchase order
@@ -271,7 +271,8 @@ made, and three of them are about analytical discipline rather than formatting:
 1. **A factual error in the summary.** It claimed "five SKUs sit below target cover, and all
    five are SKUs with nothing inbound" — which the previous bullet contradicted, since
    MGO 1700+ is below target *and* has 400 units inbound. Corrected to state the split
-   explicitly.
+   explicitly — though the count itself was still wrong, and was only caught in the third
+   review below.
 2. **Two inferences stronger than the data.** "Customers appear to be trading up" assumes
    customer-level behaviour we have no cohort data for, and "the family is establishing
    itself, not riding launch novelty" claims more than three months can show. Both were
@@ -285,8 +286,34 @@ made, and three of them are about analytical discipline rather than formatting:
    exceeds the limit the system claims to enforce is an easy inconsistency for a reviewer to
    catch.
 
-The final brief is 897 words including the methodology footer, inside the stated limit, with
-every figure traced back to `analysis.json` by a verification script.
+### Review of the third version
+
+A structured contradiction review of the whole repository was run before submission, and it
+found errors the earlier passes had missed — including one the previous review section had
+claimed to fix:
+
+1. **The below-target count was wrong.** The brief said five SKUs were below target cover;
+   `analysis.json` has six. The previous correction fixed the *shape* of the sentence
+   (separating out MGO 1700+) without rechecking the count.
+2. **A month label was wrong.** The brief described the Bioactive trend as "measured from
+   February". M2 is January 2026. The percentages were right and the label was not, which is
+   the more dangerous kind of error because the figures pass a numeric check.
+3. **Two superlatives contradicted the brief's own content.** "The fastest-growing products
+   in the range" was stated while Propolis at +40% appears four lines later, and "all three
+   500g SKUs are among the fastest growing" was untrue of MGO 263+ 500g at +23.0% (9th of
+   12). Both were narrowed to what the data supports.
+4. **The #1 reorder and the watchlist contradicted each other** on which SKU carried the
+   largest revenue without a shipment behind it. The ranking claim is now scoped to
+   below-target SKUs.
+
+Three of these were narrative errors that the figure-tracing check could not catch, because
+every individual number was correct. That gap is why `tests/test_brief_consistency.py` now
+exists alongside a human read: it asserts the sections, the 900-word limit, that every dollar
+figure and percentage traces to `analysis.json`, that at least three reorders are ranked in
+order, and that the phase-out SKU stays out of the ranking. It cannot catch a wrong month
+label, and the README should not pretend otherwise.
+
+The final brief is 869 words including the methodology footer, inside the stated limit.
 
 ## Where AI Helped, and Where It Should Not Be Trusted
 
@@ -311,9 +338,12 @@ every figure traced back to `analysis.json` by a verification script.
 **Manual judgment**
 
 The architecture, the placement of the AI boundary, the encoding of business rules, the
-validation strategy, and the decision to reject the first generated brief were all human
-calls. The verification checks — tracing every figure in the brief back to `analysis.json` —
-were written and run deliberately, not assumed.
+validation strategy, and the decision to reject three successive drafts of the brief were all
+human calls. The automated checks in `tests/test_brief_consistency.py` catch invented
+figures, missing sections, length drift, and business-rule violations — but three of the
+errors found in the final review were narrative rather than numeric, and only a human read
+found them. Automated verification narrows what has to be read carefully; it does not
+replace reading it.
 
 ## Repository Structure
 
@@ -321,25 +351,40 @@ were written and run deliberately, not assumed.
 README.md                       Business problem, system design, AI boundaries, data limits
 requirements.txt                Dev dependency (pytest); the pipeline itself is stdlib-only
 .env.example                    Template for ANTHROPIC_API_KEY
+.gitignore                      Excludes .env and Python build artefacts
 data/mockup_data.csv            Supplied mock dataset, unmodified
 docs/assumptions.md             Manukora's rules vs. assumptions made during implementation
+docs/morning_intelligence_brief.md  Part 2 — daily executive brief architecture
 prompts/initial_prompt.md       Exploratory prompt used to frame the problem before building
 prompts/production_prompt.md    System prompt used to generate the briefing
+src/__init__.py                 Package marker
 src/validation.py               Schema, type and business-range checks; fails loudly
 src/metrics.py                  Demand, revenue opportunity, stock cover, trend, order state
 src/business_rules.py           Manukora's explicit rules and exceptions, isolated for review
 src/main.py                     Deterministic pipeline; writes output/analysis.json
 src/llm_client.py               Minimal Anthropic Messages API client, stdlib only
 src/generate_brief.py           Builds the payload, calls the model, writes the brief
+tests/__init__.py               Package marker
 tests/test_analysis.py          Tests for the calculations and rules that carry business risk
+tests/test_brief_consistency.py Checks the generated brief against analysis.json
 output/analysis.json            Generated structured analysis
 output/march_2026_sop_brief.md  Generated executive briefing
 ```
 
 ## Current Status
 
-Part 1 is complete: validated data → deterministic analysis → structured LLM input →
-executive briefing.
+Both parts are complete.
+
+**Part 1** — validated data → deterministic analysis → structured LLM input → executive
+briefing, with tests and a generated brief in `output/`.
+
+**Part 2** — the Morning Intelligence Brief architecture is in
+[`docs/morning_intelligence_brief.md`](docs/morning_intelligence_brief.md): a daily push
+brief built on Shopify, Amazon Seller Central and Cin7, using the same boundary as Part 1 —
+n8n orchestrates, Postgres holds history, Python/SQL detects signals deterministically, and
+Claude prioritizes and explains. It covers the traveling-executive timing problem without
+tracking anyone, failure handling where stale data must never read as a business decline,
+noise control, and rough operating cost.
 
 The system deliberately does not compute a priority score. Reorder *eligibility* is
 deterministic and lives in code; reorder *priority* — weighing revenue at stake against
@@ -347,4 +392,3 @@ trend, cover, and open orders — is business judgment and is left to the synthe
 where the reasoning is stated in words the executive can argue with, rather than hidden
 inside a weighted formula nobody can audit.
 
-The Morning Intelligence Brief architecture (Part 2) is not yet written.

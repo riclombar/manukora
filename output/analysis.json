@@ -276,7 +276,7 @@
       "stock_cover_months": 2.8,
       "stock_cover_days": 84.0,
       "target_months_cover": 3.0,
-      "target_months_cover_source": "source_data",
+      "target_months_cover_source": "business_rule",
       "trend_baseline_month": "M1",
       "trend_percent": 33.93,
       "trend_direction": "growing",

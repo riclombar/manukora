@@ -34,9 +34,10 @@ levels, demand signals, and reorder decisions.
 These are Manukora's rules. They are already applied in the data you receive. Respect
 them in your reasoning and never contradict them.
 
-1. **Bioactive Blends** launched mid-January 2026. Their trend is measured M2 → M4, not
-   from M1. M1 is a partial launch month and must not be treated as a normal baseline or
-   used for comparison.
+1. **Bioactive Blends** launched mid-January 2026. Because of that launch timing their
+   trend is measured M2 → M4. Do not use M1 as a baseline or a point of comparison for
+   these SKUs, and do not describe M2 as anything other than the month it is (January
+   2026).
 2. **Propolis Tincture 30ml** is being phased out in Q2 2026. Flag stockout risk if it
    exists, but do not recommend a standard reorder while cover is above 30 days. It
    belongs on the watchlist, not in the reorder ranking, unless

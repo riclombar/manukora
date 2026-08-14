@@ -133,8 +133,11 @@ def analyse_sku(row: dict) -> dict:
         "stock_cover_months": cover_months,
         "stock_cover_days": cover_days,
         "target_months_cover": target,
+        # "business_rule" whenever a Manukora rule governs this SKU's target, even if the
+        # extract happens to carry the same value. Otherwise the source field would
+        # contradict rules_applied.
         "target_months_cover_source": (
-            "business_rule" if target != row["Target_Months_Cover"] else "source_data"
+            "business_rule" if sku in rules.EXTENDED_COVER_TARGETS else "source_data"
         ),
     }
     result.update(trend(sku, combined))
