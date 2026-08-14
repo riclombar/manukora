@@ -167,20 +167,55 @@ pipeline move from *"which SKU do we reorder"* toward *"which SKU do we invest b
 what would we expect to happen."* That is a natural extension, not the current scope, and
 this repository does not attempt it.
 
+## Running the Deterministic Analysis Layer
+
+The validation, metric, and business-rule layers are implemented. No LLM is involved at
+this stage — the output is the trusted structured input the synthesis layer will later
+reason over.
+
+Requires Python 3.10+. The pipeline itself has no runtime dependencies beyond the standard
+library; `pytest` is only needed to run the tests.
+
+```bash
+pip install -r requirements.txt   # dev only: installs pytest
+python -m src.main                # or: python src/main.py
+pytest                            # run the test suite
+```
+
+`python -m src.main` reads `data/mockup_data.csv`, validates it, computes metrics, applies
+the business rules, and writes **`output/analysis.json`**. If validation fails the script
+prints every problem it found and exits non-zero without producing an output file.
+
+Each SKU record in `analysis.json` carries its computed metrics, its rule flags, and a
+`rules_applied` list, so any figure can be traced back through *source data → calculation →
+business rule*.
+
 ## Repository Structure
 
 ```
 README.md                  Business problem, system design, AI boundaries, data limits
+requirements.txt           Dev dependency (pytest); the pipeline itself is stdlib-only
 data/mockup_data.csv       Supplied mock dataset, unmodified
 docs/assumptions.md        Rules given by Manukora vs. assumptions made during implementation
 prompts/initial_prompt.md  The exploratory prompt used to frame the problem before building
+src/validation.py          Schema, type and business-range checks; fails loudly
+src/metrics.py             Demand, revenue opportunity, stock cover, trend, order state
+src/business_rules.py      Manukora's explicit rules and exceptions, isolated for review
+src/main.py                Pipeline entry point; writes output/analysis.json
+tests/test_analysis.py     Tests for the calculations and rules that carry business risk
+output/analysis.json       Generated structured analysis
 ```
 
-Implementation code, tests, the production prompt, and the generated briefing will be added
-in subsequent commits.
+The LLM synthesis layer, the production prompt, and the generated executive briefing will be
+added in subsequent commits.
 
 ## Current Status
 
-This initial version documents the business problem, the source data, the assumptions, and
-the intended system boundaries **before** implementation. No calculations have been
-implemented yet and no derived metrics have been added to the dataset.
+The deterministic layer is complete and tested: the pipeline validates the extract, computes
+every metric in code, applies Manukora's stated business rules and exceptions, and emits a
+structured analysis.
+
+It deliberately stops short of ranking SKUs. Reorder *eligibility* is deterministic and lives
+in code; reorder *priority* — weighing revenue at stake against trend, cover, and open orders
+— is business judgment and is left to the synthesis layer, so the reasoning stays visible to
+the reader instead of being hidden inside an arbitrary score.

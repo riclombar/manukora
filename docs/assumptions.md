@@ -61,6 +61,40 @@ Choices we are making to build the system. Each is reversible.
 - Missing commercial metrics are never fabricated or estimated. Where a decision depends on
   data we do not have, the brief says so.
 
+**Introduced while implementing the deterministic layer**
+
+- **Days per month = 30 (flat).** Manukora's Propolis rule is expressed in days while every
+  other input is in months. We convert at a flat 30 days per month so the two are
+  comparable. Calendar months differ, so a SKU sitting within a day or two of the 30-day
+  threshold should be reviewed by a human rather than trusted to the flag.
+- **Flat-trend band of ±2%.** Manukora did not define when a demand change stops being
+  noise. Anything within ±2% from baseline to M4 is labelled `flat`; outside it, `growing`
+  or `declining`. No SKU in the current dataset is near this boundary, so the choice does
+  not affect present output.
+- **Zero demand leaves cover undefined.** If M4 demand is zero, `stock_cover_months` is
+  `null` and the SKU is marked `needs_manual_review` rather than shown as infinite cover.
+  Infinite cover reads as "well stocked" when the real situation is "we do not know."
+- **MGO 1700+ target is enforced in code, not read from the extract.** The 3-month target is
+  applied regardless of what `Target_Months_Cover` contains, so the rule survives a future
+  extract that carries the standard 2-month default. The output records whether the target
+  came from the source data or from the rule.
+- **Stock cover excludes units on order.** Current cover measures stock on hand only.
+  Post-arrival cover is reported as a separate projected field and the two are never merged.
+- **Projected post-arrival inventory assumes flat demand.** `projected_stock_at_arrival`
+  assumes M4 demand holds until the shipment lands. This is an arithmetic projection, not a
+  forecast, and is labelled as such in the output. Where consumption outruns stock before
+  arrival, `stockout_before_arrival` is set rather than the projection being silently
+  clipped at zero.
+- **No priority score.** Reorder *eligibility* is deterministic and lives in code. Reorder
+  *priority* is not computed, because ranking revenue at stake against trend and cover is
+  business judgment. Encoding it as a weighted formula would hide that judgment behind a
+  number nobody can audit.
+- **Validation reports all failures at once.** The loader collects every problem in the file
+  before raising, so a data owner can fix the extract in one pass rather than one error at
+  a time.
+- **No runtime dependencies.** The pipeline uses only the standard library. At 12 SKUs a
+  dataframe adds a dependency without adding capability.
+
 ## 3. Open questions to validate
 
 Marked explicitly rather than answered by guessing.

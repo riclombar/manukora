@@ -1,0 +1,6 @@
+# Runtime: none. The deterministic analysis layer uses only the Python standard
+# library (csv, json, pathlib). At 12 SKUs a dataframe adds a dependency without
+# adding capability, so the pipeline stays installable anywhere Python 3.10+ runs.
+#
+# Development only:
+pytest>=7.0
